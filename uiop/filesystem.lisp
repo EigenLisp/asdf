@@ -34,7 +34,8 @@
         #+clozure (with-pathname-defaults () (ccl:native-translated-namestring p)) ; see ccl bug 978
         #+(or cmucl scl) (ext:unix-namestring p nil)
         #+sbcl (sb-ext:native-namestring p)
-        #-(or clozure cmucl sbcl scl)
+        #+eigenlisp (eigl:native-namestring p)
+        #-(or clozure cmucl eigenlisp sbcl scl)
         (os-cond
          ((os-unix-p) (unix-namestring p))
          (t (namestring p))))))
@@ -50,7 +51,8 @@ a CL pathname satisfying all the specified constraints as per ENSURE-PATHNAME"
                  #+cmucl (uiop/os::parse-unix-namestring* string)
                  #+sbcl (sb-ext:parse-native-namestring string)
                  #+scl (lisp::parse-unix-namestring string)
-                 #-(or clozure cmucl sbcl scl)
+                 #+eigenlisp (eigl:parse-native-namestring string :as-directory ensure-directory)
+                 #-(or clozure cmucl eigenlisp sbcl scl)
                  (os-cond
                   ((os-unix-p) (parse-unix-namestring string :ensure-directory ensure-directory))
                   (t (parse-namestring string))))))
@@ -144,7 +146,8 @@ or the original (parsed) pathname if it is false (the default)."
              #+(or cmucl scl) (unix:unix-stat (ext:unix-namestring p))
              #+(and lispworks os-unix) (system:get-file-stat p)
              #+sbcl (sb-unix:unix-stat (sb-ext:native-namestring p))
-             #-(or cmucl (and lispworks os-unix) sbcl scl) (file-write-date p)
+             #+eigenlisp (eigl:file-kind p)
+             #-(or cmucl eigenlisp (and lispworks os-unix) sbcl scl) (file-write-date p)
              p))))))
 
   (defun directory-exists-p (x)
@@ -624,6 +627,7 @@ in an atomic way if the implementation allows."
                                     directory-pathname (unix:get-unix-error-msg errno))))
     #+cormanlisp (win32:delete-directory directory-pathname)
     #+(or clasp ecl) (si:rmdir directory-pathname)
+    #+eigenlisp (eigl:delete-directory directory-pathname)
     #+genera (fs:delete-directory directory-pathname)
     #+lispworks (lw:delete-directory directory-pathname)
     #+mkcl (mkcl:rmdir directory-pathname)
@@ -631,7 +635,7 @@ in an atomic way if the implementation allows."
                `(,dd directory-pathname) ;; requires SBCL 1.0.44 or later
                `(progn (require :sb-posix) (symbol-call :sb-posix :rmdir directory-pathname)))
     #+xcl (symbol-call :uiop :run-program `("rmdir" ,(native-namestring directory-pathname)))
-    #-(or abcl allegro clasp clisp clozure cmucl cormanlisp digitool ecl gcl genera lispworks mkcl sbcl scl xcl)
+    #-(or abcl allegro clasp clisp clozure cmucl cormanlisp digitool ecl eigenlisp gcl genera lispworks mkcl sbcl scl xcl)
     (not-implemented-error 'delete-empty-directory "(on your platform)")) ; genera
 
   (defun delete-directory-tree (directory-pathname &key (validate nil validatep) (if-does-not-exist :error))
