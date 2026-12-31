@@ -154,16 +154,16 @@ argument to pass to the internal RUN-PROGRAM"
       ((eql :interactive)
        #+(or allegro lispworks) nil
        #+clisp :terminal
-       #+(or abcl clasp clozure cmucl ecl mkcl sbcl scl) t
-       #-(or abcl clasp clozure cmucl ecl mkcl sbcl scl allegro lispworks clisp)
+       #+(or abcl clasp clozure cmucl ecl eigenlisp mkcl sbcl scl) t
+       #-(or abcl clasp clozure cmucl ecl eigenlisp mkcl sbcl scl allegro lispworks clisp)
        (not-implemented-error :interactive-output
                               "On this lisp implementation, cannot interpret ~a value of ~a"
                               specifier role))
       ((eql :output)
        (cond ((eq role :error-output)
-              #+(or abcl allegro clasp clozure cmucl ecl lispworks mkcl sbcl scl)
+              #+(or abcl allegro clasp clozure cmucl ecl eigenlisp lispworks mkcl sbcl scl)
               :output
-              #-(or abcl allegro clasp clozure cmucl ecl lispworks mkcl sbcl scl)
+              #-(or abcl allegro clasp clozure cmucl ecl eigenlisp lispworks mkcl sbcl scl)
               (not-implemented-error :error-output-redirect
                                      "Can't send ~a to ~a on this lisp implementation."
                                      role specifier))
@@ -173,7 +173,10 @@ argument to pass to the internal RUN-PROGRAM"
        (not-implemented-error :interactive-output
                               "On this lisp implementation, cannot interpret ~a value of ~a"
                               specifier role)
-       #- (or lispworks abcl)
+       ;; EIGL:RUN-PROGRAM takes only streams with a descriptor; T gives the
+       ;; program the standard streams of this process.
+       #+eigenlisp t
+       #-(or lispworks abcl eigenlisp)
        (cond ((eq role :error-output) *error-output*)
              ((eq role :output) #+lispworks *terminal-io* #-lispworks *standard-output*)
              ((eq role :input) *standard-input*)))
@@ -274,7 +277,8 @@ MAKE-INSTANCE. Primarily, it is being made available to enable type-checking."))
       #+(and lispworks (not lispworks7+)) process
       #+mkcl (mkcl:process-id process)
       #+sbcl (sb-ext:process-pid process)
-      #-(or abcl allegro clasp clozure cmucl ecl mkcl lispworks sbcl scl)
+      #+eigenlisp (eigl:process-pid process)
+      #-(or abcl allegro clasp clozure cmucl ecl eigenlisp mkcl lispworks sbcl scl)
       (not-implemented-error 'process-info-pid)))
 
   (defun %process-status (process-info)
@@ -283,7 +287,7 @@ MAKE-INSTANCE. Primarily, it is being made available to enable type-checking."))
         (if-let (signal-code (slot-value process-info 'signal-code))
           (values :signaled signal-code)
           (values :exited exit-code))))
-    #-(or allegro clasp clozure cmucl ecl lispworks mkcl sbcl scl)
+    #-(or allegro clasp clozure cmucl ecl eigenlisp lispworks mkcl sbcl scl)
     (not-implemented-error '%process-status)
     (if-let (process (slot-value process-info 'process))
       (multiple-value-bind (status code)
@@ -304,6 +308,8 @@ MAKE-INSTANCE. Primarily, it is being made available to enable type-checking."))
                                    (values status (ext:process-exit-code process))
                                    status))
             #+ecl (ext:external-process-status process)
+            #+eigenlisp (let ((code (eigl:process-exit-code process)))
+                          (if code (values :exited code) :running))
             #+lispworks
             ;; a signal is only returned on LispWorks 7+
             (multiple-value-bind (exit-code signal-code)
@@ -361,7 +367,7 @@ might otherwise be irrevocably lost."
         (values exit-code signal-code)
         exit-code)
       (let ((process (slot-value process-info 'process)))
-        #-(or abcl allegro clasp clozure cmucl ecl lispworks mkcl sbcl scl)
+        #-(or abcl allegro clasp clozure cmucl ecl eigenlisp lispworks mkcl sbcl scl)
         (not-implemented-error 'wait-process)
         (when process
           ;; 1- wait
@@ -393,6 +399,7 @@ might otherwise be irrevocably lost."
                                    (if (eq status :signaled)
                                        (values nil code)
                                        code))
+                #+eigenlisp (eigl:process-wait process)
                 #+ecl (multiple-value-bind (status code)
                           (ext:external-process-wait process t)
                         (if (eq status :signaled)
@@ -431,7 +438,8 @@ might otherwise be irrevocably lost."
                                            signal :error-if-exited nil)
     #+(or cmucl scl) (ext:process-kill (slot-value process-info 'process) signal)
     #+sbcl (sb-ext:process-kill (slot-value process-info 'process) signal)
-    #-(or allegro clozure cmucl sbcl scl)
+    #+eigenlisp (eigl:process-kill (slot-value process-info 'process) signal)
+    #-(or allegro clozure cmucl eigenlisp sbcl scl)
     (if-let (pid (process-info-pid process-info))
       (symbol-call :uiop :run-program
                    (format nil "kill -~a ~a" signal pid) :ignore-error-status t)))
@@ -456,7 +464,10 @@ race conditions."
     #+lispworks7+ (sys:pipe-kill-process (slot-value process-info 'process))
     #+mkcl (mk-ext:terminate-process (slot-value process-info 'process)
                                      :force urgent)
-    #-(or abcl clasp ecl lispworks7+ mkcl)
+    ;; On Windows, the identifier of a process is a handle, not a process
+    ;; identifier that taskkill accepts; EIGL:PROCESS-KILL works on both hosts.
+    #+eigenlisp (eigl:process-kill (slot-value process-info 'process) (if urgent 9 15))
+    #-(or abcl clasp ecl eigenlisp lispworks7+ mkcl)
     (os-cond
      ((os-unix-p) (%posix-send-signal process-info (if urgent 9 15)))
      ((os-windows-p) (if-let (pid (process-info-pid process-info))
@@ -476,6 +487,48 @@ or :error-output."
                       (list (slot-value process-info 'input-stream)
                             (slot-value process-info 'output-stream)))))
       (when stream (close stream))))
+
+  #+eigenlisp
+  (defun %eigenlisp-launch-program (command input output error-output directory)
+    "Launch COMMAND by EIGL:RUN-PROGRAM, with the I/O specifiers INPUT, OUTPUT
+and ERROR-OUTPUT of LAUNCH-PROGRAM, after their files have been handled, in the
+current directory DIRECTORY, and return a PROCESS-INFO. EIGL:RUN-PROGRAM takes
+only streams with a descriptor, so a file named by a pathname is opened here,
+for appending when it is written, and closed once the program has started."
+    (let ((process-info (make-instance 'process-info))
+          (opened '())
+          (command (etypecase command
+                     #+os-unix (string `("/bin/sh" "-c" ,command))
+                     #+os-windows (string `("cmd" "/c" ,command))
+                     (list command))))
+      (flet ((designator (specifier role)
+               (let ((value (%normalize-io-specifier specifier role)))
+                 (cond ((not (pathnamep value)) value)
+                       (t (let ((stream (if (eq role :input)
+                                            (open value :direction :input
+                                                        :element-type '(unsigned-byte 8))
+                                            (open value :direction :output
+                                                        :element-type '(unsigned-byte 8)
+                                                        :if-exists :append
+                                                        :if-does-not-exist :create))))
+                            (push stream opened)
+                            stream))))))
+        (let ((process (unwind-protect
+                            (eigl:run-program (first command) (rest command)
+                                              :input (designator input :input)
+                                              :output (designator output :output)
+                                              :error (designator error-output :error-output)
+                                              :directory directory
+                                              :wait nil)
+                         (mapc #'close opened))))
+          (setf (slot-value process-info 'process) process)
+          (when (eq input :stream)
+            (setf (slot-value process-info 'input-stream) (eigl:process-input process)))
+          (when (eq output :stream)
+            (setf (slot-value process-info 'output-stream) (eigl:process-output process)))
+          (when (eq error-output :stream)
+            (setf (slot-value process-info 'error-output-stream) (eigl:process-error process)))
+          process-info))))
 
   (defun launch-program (command &rest keys
                          &key
@@ -540,7 +593,13 @@ stream. Additionally, the implementations that support streams may have
 differing behavior on how those streams are filled with data. If data is not
 periodically read from the child process and sent to the stream, the child
 could block because its output buffers are full."
-    #-(or abcl allegro clasp clozure cmucl ecl (and lispworks os-unix) mkcl sbcl scl)
+    #+eigenlisp
+    (progn
+      (%handle-if-does-not-exist input if-input-does-not-exist)
+      (%handle-if-exists output if-output-exists)
+      (%handle-if-exists error-output if-error-output-exists)
+      (%eigenlisp-launch-program command input output error-output directory))
+    #-(or abcl allegro clasp clozure cmucl ecl eigenlisp (and lispworks os-unix) mkcl sbcl scl)
     (progn command keys input output error-output directory element-type external-format
            if-input-does-not-exist if-output-exists if-error-output-exists ;; ignore
            (not-implemented-error 'launch-program))
