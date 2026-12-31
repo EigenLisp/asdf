@@ -47,6 +47,7 @@
                 #+(or cmucl scl) 'system:*stdin*
                 #+(or clasp ecl) 'ext::+process-standard-input+
                 #+sbcl 'sb-sys:*stdin*
+                #+eigenlisp 'eigl:*stdin*
                 '*standard-input*)))
 
   (defvar *stdout* *standard-output*
@@ -58,6 +59,7 @@
                 #+(or cmucl scl) 'system:*stdout*
                 #+(or clasp ecl) 'ext::+process-standard-output+
                 #+sbcl 'sb-sys:*stdout*
+                #+eigenlisp 'eigl:*stdout*
                 '*standard-output*)))
 
   (defvar *stderr* *error-output*
@@ -70,6 +72,7 @@
                 #+(or cmucl scl) 'system:*stderr*
                 #+(or clasp ecl) 'ext::+process-error-output+
                 #+sbcl 'sb-sys:*stderr*
+                #+eigenlisp 'eigl:*stderr*
                 '*error-output*)))
 
   ;; Run them now. In image.lisp, we'll register them to be run at image restart.
