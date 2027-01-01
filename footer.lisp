@@ -39,6 +39,11 @@
     (clear-system "uiop")))
 
 ;;;; Hook ASDF into the implementation's REQUIRE and other entry points.
+#+eigenlisp
+(with-upgradability ()
+  ;; Hook into CL:REQUIRE, through the module providers of EigenLisp Core.
+  (pushnew (quote module-provide-asdf) eigl:*module-provider-functions*))
+
 #+(or abcl clasp clisp clozure cmucl ecl mezzano mkcl sbcl)
 (with-upgradability ()
   ;; Hook into CL:REQUIRE.

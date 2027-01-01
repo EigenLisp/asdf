@@ -96,6 +96,7 @@ use getenvp to return NIL in such a case."
     #+allegro (sys:getenv x)
     #+clozure (ccl:getenv x)
     #+cmucl (unix:unix-getenv x)
+    #+eigenlisp (eigl:getenv x)
     #+scl (cdr (assoc x ext:*environment-list* :test #'string=))
     #+cormanlisp
     (let* ((buffer (ct:malloc 1))
@@ -116,7 +117,7 @@ use getenvp to return NIL in such a case."
                 (ccl:%get-cstring value))))
     #+mkcl (#.(or (find-symbol* 'getenv :si nil) (find-symbol* 'getenv :mk-ext nil)) x)
     #+sbcl (sb-ext:posix-getenv x)
-    #-(or abcl allegro clasp clisp clozure cmucl cormanlisp ecl gcl genera lispworks mcl mezzano mkcl sbcl scl xcl)
+    #-(or abcl allegro clasp clisp clozure cmucl cormanlisp ecl eigenlisp gcl genera lispworks mcl mezzano mkcl sbcl scl xcl)
     (not-implemented-error 'getenv))
 
   (defsetf getenv (x) (val)
@@ -130,10 +131,11 @@ use getenvp to return NIL in such a case."
          #+clozure `(ccl:setenv ,x ,val)
          #+cmucl `(unix:unix-setenv ,x ,val 1)
          #+ecl `(ext:setenv ,x ,val)
+         #+eigenlisp `(setf (eigl:getenv ,x) ,val)
          #+lispworks `(setf (lispworks:environment-variable ,x) ,val)
          #+mkcl `(mkcl:setenv ,x ,val)
          #+sbcl `(progn (require :sb-posix) (symbol-call :sb-posix :setenv ,x ,val 1))
-         #-(or allegro clasp clisp clozure cmucl ecl lispworks mkcl sbcl)
+         #-(or allegro clasp clisp clozure cmucl ecl eigenlisp lispworks mkcl sbcl)
          '(not-implemented-error '(setf getenv))
          ;; VAL is NIL, unset the variable
          #+allegro `(symbol-call :excl.osi :unsetenv ,x)
@@ -142,10 +144,11 @@ use getenvp to return NIL in such a case."
          #+clozure `(ccl:unsetenv ,x)
          #+cmucl `(unix:unix-unsetenv ,x)
          #+ecl `(ext:setenv ,x ,val) ; Looked at source, don't see UNSETENV
+         #+eigenlisp `(setf (eigl:getenv ,x) nil)
          #+lispworks `(setf (lispworks:environment-variable ,x) ,val) ; according to their docs, this should unset the variable
          #+mkcl `(mkcl:setenv ,x ,val) ; like other ECL-family implementations, don't see UNSETENV
          #+sbcl `(progn (require :sb-posix) (symbol-call :sb-posix :unsetenv ,x))
-         #-(or allegro clisp clozure cmucl ecl lispworks mkcl sbcl)
+         #-(or allegro clisp clozure cmucl ecl eigenlisp lispworks mkcl sbcl)
          '(not-implemented-error 'unsetenv))
         `(if ,val
              #+allegro (setf (sys:getenv ,x) ,val)
@@ -154,10 +157,11 @@ use getenvp to return NIL in such a case."
              #+clozure (ccl:setenv ,x ,val)
              #+cmucl (unix:unix-setenv ,x ,val 1)
              #+ecl (ext:setenv ,x ,val)
+             #+eigenlisp (setf (eigl:getenv ,x) ,val)
              #+lispworks (setf (lispworks:environment-variable ,x) ,val)
              #+mkcl (mkcl:setenv ,x ,val)
              #+sbcl (progn (require :sb-posix) (symbol-call :sb-posix :setenv ,x ,val 1))
-             #-(or allegro clasp clisp clozure cmucl ecl lispworks mkcl sbcl)
+             #-(or allegro clasp clisp clozure cmucl ecl eigenlisp lispworks mkcl sbcl)
              '(not-implemented-error '(setf getenv))
              ;; VAL is NIL, unset the variable
              #+allegro (symbol-call :excl.osi :unsetenv ,x)
@@ -166,10 +170,11 @@ use getenvp to return NIL in such a case."
              #+clozure (ccl:unsetenv ,x)
              #+cmucl (unix:unix-unsetenv ,x)
              #+ecl (ext:setenv ,x ,val) ; Looked at source, don't see UNSETENV
+             #+eigenlisp (setf (eigl:getenv ,x) nil)
              #+lispworks (setf (lispworks:environment-variable ,x) ,val) ; according to their docs, this should unset the variable
              #+mkcl (mkcl:setenv ,x ,val) ; like other ECL-family implementations, don't see UNSETENV
              #+sbcl (progn (require :sb-posix) (symbol-call :sb-posix :unsetenv ,x))
-             #-(or allegro clisp clozure cmucl ecl lispworks mkcl sbcl)
+             #-(or allegro clisp clozure cmucl ecl eigenlisp lispworks mkcl sbcl)
              '(not-implemented-error 'unsetenv))))
 
   (defun getenvp (x)
@@ -199,7 +204,7 @@ then returning the non-empty string value of the variable"
     "The type of Lisp implementation used, as a short UIOP-standardized keyword"
     (first-feature
      '(:abcl (:acl :allegro) (:ccl :clozure) :clisp (:corman :cormanlisp)
-       (:cmu :cmucl :cmu) :clasp :ecl :gcl
+       (:cmu :cmucl :cmu) :clasp :ecl (:eigl :eigenlisp) :gcl
        (:lwpe :lispworks-personal-edition) (:lw :lispworks)
        :mcl :mezzano :mkcl :sbcl :scl (:smbx :symbolics) :xcl)))
 
@@ -306,7 +311,7 @@ suitable for use as a directory name to segregate Lisp FASLs, C dynamic librarie
 (with-upgradability ()
   (defun hostname ()
     "return the hostname of the current host"
-    #+(or abcl clasp clozure cmucl ecl genera lispworks mcl mezzano mkcl sbcl scl xcl) (machine-instance)
+    #+(or abcl clasp clozure cmucl ecl eigenlisp genera lispworks mcl mezzano mkcl sbcl scl xcl) (machine-instance)
     #+cormanlisp "localhost" ;; is there a better way? Does it matter?
     #+allegro (symbol-call :excl.osi :gethostname)
     #+clisp (first (split-string (machine-instance) :separator " "))
@@ -334,6 +339,7 @@ suitable for use as a directory name to segregate Lisp FASLs, C dynamic librarie
                         (strcat (nth-value 1 (unix:unix-current-directory)) "/"))
         #+cormanlisp (pathname (pl::get-current-directory)) ;; Q: what type does it return?
         #+(or clasp ecl) (ext:getcwd)
+        #+eigenlisp (eigl:current-directory)
         #+gcl (let ((*default-pathname-defaults* #p"")) (truename #p""))
         #+lispworks (hcl:get-working-directory)
         #+mkcl (mk-ext:getcwd)
@@ -353,11 +359,12 @@ suitable for use as a directory name to segregate Lisp FASLs, C dynamic librarie
                      (error "Could not set current directory to ~A" x))
       #+ecl (ext:chdir x)
       #+clasp (ext:chdir x t)
+      #+eigenlisp (setf (eigl:current-directory) x)
       #+gcl (system:chdir x)
       #+lispworks (hcl:change-directory x)
       #+mkcl (mk-ext:chdir x)
       #+sbcl (progn (require :sb-posix) (symbol-call :sb-posix :chdir (sb-ext:native-namestring x)))
-      #-(or abcl allegro clasp clisp clozure cmucl cormanlisp ecl gcl genera lispworks mkcl sbcl scl xcl)
+      #-(or abcl allegro clasp clisp clozure cmucl cormanlisp ecl eigenlisp gcl genera lispworks mkcl sbcl scl xcl)
       (not-implemented-error 'chdir))))
 
 
